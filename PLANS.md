@@ -51,8 +51,9 @@ surface.**
 ### Next Durable Slice
 
 The next implementation slice should move browser-local state into explicit
-server-side Crowdline tables and routes:
+server-side Crowdline tables and routes backed by Postgres:
 
+- Crowdline-owned market layer
 - wallet account
 - live ledger balance
 - credit claim / funding flow
@@ -62,16 +63,43 @@ server-side Crowdline tables and routes:
 - realized and unrealized PnL
 - leaderboard aggregation
 
-### Backend Build Schedule
+### Backend Architecture Direction
+
+Crowdline should use **Prisma with Postgres** for the durable backend.
+
+SQLite is no longer the target database for the trading ledger. It was useful
+for the first local market-data slice, but the product now needs transaction
+history, soft deletion, auditability, wallet-linked balances, order/fill
+records, and leaderboard aggregation. Those flows should be designed around
+Postgres from here.
+
+Prisma remains the ORM / schema layer:
+
+- `schema.prisma` is the source of truth for models and relations.
+- Prisma migrations should own database structure changes.
+- Next API routes can remain the first backend surface.
+- Service-layer functions should own transactions and business rules.
+- Raw SQL should be reserved for explicit reporting or performance cases.
+- SQLite init code is no longer part of the production build path.
+
+The important domain split is:
+
+- `EventPoolItem` = external source market / Polymarket input.
+- `CrowdlineMarket` = Crowdline's own UP/DOWN direction market.
+- `CrowdlineOrder`, `CrowdlineFill`, and `CrowdlinePosition` should attach to
+  `CrowdlineMarket`, not directly to a Polymarket source item.
+
+### Postgres Backend Rebuild Schedule
 
 | Date | Focus | Deliverable | Acceptance |
 | --- | --- | --- | --- |
-| 2026-06-30 | Database foundation | Add Crowdline wallet, credit ledger, order, fill, and position tables to Prisma and SQLite init SQL. | Prisma schema validates and the SQLite init script can create the expanded schema. |
-| 2026-07-01 | Wallet account and credits | Add wallet upsert plus one-time credit claim flow. | A wallet address can claim V1 credits once and balance can be read from ledger entries. |
-| 2026-07-02 | Order and fill flow | Add server-side order creation, fill recording, balance debit, and position upsert. | Buying UP or DOWN writes order, fill, ledger, and position rows in one transaction. |
-| 2026-07-03 | Portfolio API | Move portfolio reads from browser storage to server data. | Refreshing the browser keeps wallet positions and balance intact. |
-| 2026-07-04 | Leaderboard aggregation | Aggregate wallet PnL and activity from server rows. | `/leaderboard` shows non-empty server-backed rankings once trades exist. |
-| 2026-07-05 | Stabilization | Add guardrails, edge-case handling, and cleanup. | Claim, order, portfolio, and leaderboard paths pass lint/build and obvious failure cases. |
+| 2026-07-03 | Backend architecture reset | Document Prisma + Postgres as the backend direction and define the Crowdline-owned market layer. | `PLANS.md` clearly says Postgres is the durable database target and SQLite is not the ledger target. |
+| 2026-07-04 | Postgres migration setup | Switch Prisma datasource to Postgres, add migration workflow, update env docs, and remove SQLite init from the production build path. | A fresh Postgres database can run Prisma migrations and generate the client. |
+| 2026-07-05 | Domain model correction | Add `CrowdlineMarket` and point order/fill/position relations at Crowdline markets instead of raw Polymarket source items. | One seeded Crowdline market can reference a Polymarket source market and expose its own UP/DOWN question. |
+| 2026-07-06 | Wallet and credit ledger | Add wallet upsert, one-time credit claim, balance calculation, and ledger service transactions. | A wallet address can claim V1 credits once; balance is derived from ledger entries. |
+| 2026-07-07 | Minimal trade API | Add the first `POST /api/orders` path for buying Crowdline UP/DOWN shares. | Buying shares writes order, fill, balance debit, and position rows in one transaction. |
+| 2026-07-08 | Portfolio and leaderboard API | Move portfolio and leaderboard reads to Postgres-backed API routes. | Refreshing the browser keeps positions; leaderboard reads real server rows. |
+| 2026-07-09 | Backend hardening | Add guards for insufficient balance, duplicate claims, soft-deleted records, invalid market status, and transaction rollback cases. | Core backend paths pass lint/build and obvious failure cases are covered. |
 
 ### Acceptance For V1-Only Cleanup
 

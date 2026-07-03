@@ -1,13 +1,13 @@
 import "dotenv/config";
 
 import crypto from "node:crypto";
-import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import Database from "better-sqlite3";
+import pg from "pg";
 
 const execFileAsync = promisify(execFile);
+const { Pool } = pg;
 const DEFAULT_INTERVAL_MS = 5_000;
 const DEFAULT_PROXY_URL = "http://127.0.0.1:6324";
 const MARKET_DATA_TIMEOUT_MS = 12_000;
@@ -52,22 +52,6 @@ function shouldSkipTlsVerificationForProxy(proxyUrl) {
   } catch {
     return false;
   }
-}
-
-function resolveDatabasePath() {
-  const databaseUrl = process.env.DATABASE_URL;
-
-  if (!databaseUrl) {
-    throw new Error("DATABASE_URL is not configured.");
-  }
-
-  if (!databaseUrl.startsWith("file:")) {
-    throw new Error("market-indexer currently supports file: SQLite DATABASE_URL only.");
-  }
-
-  const rawPath = databaseUrl.slice("file:".length).replace(/^"|"$/g, "");
-
-  return path.isAbsolute(rawPath) ? rawPath : path.resolve(process.cwd(), rawPath);
 }
 
 function sleep(ms) {
@@ -174,34 +158,64 @@ async function fetchJsonWithTimeout(input, proxyUrl = null) {
   }
 }
 
-function createMarketWriter(db) {
-  return db.prepare(`
-    INSERT OR IGNORE INTO MarketTick (
-      id,
-      sourceKey,
-      marketId,
-      conditionId,
-      tokenId,
-      side,
-      price,
-      sourceLabel,
-      observedAt,
-      rawPayloadHash,
-      createdAt
-    ) VALUES (
-      @id,
-      @sourceKey,
-      @marketId,
-      @conditionId,
-      @tokenId,
-      @side,
-      @price,
-      @sourceLabel,
-      @observedAt,
-      @rawPayloadHash,
-      @createdAt
-    )
-  `);
+function createDatabasePool() {
+  const connectionString = process.env.DATABASE_URL;
+
+  if (!connectionString) {
+    throw new Error("DATABASE_URL is not configured.");
+  }
+
+  if (!connectionString.startsWith("postgresql://") && !connectionString.startsWith("postgres://")) {
+    throw new Error("market-indexer requires a Postgres DATABASE_URL.");
+  }
+
+  return new Pool({ connectionString });
+}
+
+async function writeMarketTick(pool, row) {
+  await pool.query(
+    `
+      INSERT INTO "MarketTick" (
+        id,
+        "sourceKey",
+        "marketId",
+        "conditionId",
+        "tokenId",
+        side,
+        price,
+        "sourceLabel",
+        "observedAt",
+        "rawPayloadHash",
+        "createdAt"
+      ) VALUES (
+        $1,
+        $2,
+        $3,
+        $4,
+        $5,
+        $6,
+        $7,
+        $8,
+        $9,
+        $10,
+        $11
+      )
+      ON CONFLICT ("sourceKey", "tokenId", "observedAt") DO NOTHING
+    `,
+    [
+      row.id,
+      row.sourceKey,
+      row.marketId,
+      row.conditionId,
+      row.tokenId,
+      row.side,
+      row.price,
+      row.sourceLabel,
+      row.observedAt,
+      row.rawPayloadHash,
+      row.createdAt,
+    ],
+  );
 }
 
 function parseJsonArray(value) {
@@ -371,7 +385,7 @@ async function readPolymarketTokenPrice(tokenId, proxyUrl) {
   };
 }
 
-async function indexPolymarketMarket(market, writeMarket, proxyUrl) {
+async function indexPolymarketMarket(market, pool, proxyUrl) {
   const observedAt = new Date();
   const sides = [
     { side: "yes", tokenId: market.yesTokenId },
@@ -418,7 +432,7 @@ async function indexPolymarketMarket(market, writeMarket, proxyUrl) {
       tokenId: entry.tokenId,
     };
 
-    writeMarket.run(row);
+    await writeMarketTick(pool, row);
 
     console.log(
       [
@@ -452,8 +466,7 @@ async function run() {
   }
 
   const market = await resolvePolymarketConfig(polymarketConfig, proxyUrl);
-  const db = new Database(resolveDatabasePath());
-  const writeMarket = createMarketWriter(db);
+  const pool = createDatabasePool();
   let tickCount = 0;
 
   console.log(
@@ -469,7 +482,7 @@ async function run() {
     while (true) {
       tickCount += 1;
 
-      await indexPolymarketMarket(market, writeMarket, proxyUrl);
+      await indexPolymarketMarket(market, pool, proxyUrl);
 
       if (maxTicks != null && Number.isFinite(maxTicks) && tickCount >= maxTicks) {
         console.log(`Reached max indexer tick limit (${maxTicks}). Stopping.`);
@@ -479,7 +492,7 @@ async function run() {
       await sleep(intervalMs);
     }
   } finally {
-    db.close();
+    await pool.end();
   }
 }
 

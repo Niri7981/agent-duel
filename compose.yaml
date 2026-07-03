@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: crowdline-postgres
+    environment:
+      POSTGRES_DB: crowdline
+      POSTGRES_USER: crowdline
+      POSTGRES_PASSWORD: crowdline
+    ports:
+      - "55432:5432"
+    volumes:
+      - crowdline-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crowdline -d crowdline"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  crowdline-postgres-data:
