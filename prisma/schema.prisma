@@ -5,11 +5,11 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 model EventPoolItem {
-  id               String   @id @default(cuid())
+  id               String              @id @default(cuid())
   sourceKey        String
   externalEventId  String
   externalMarketId String?
@@ -30,11 +30,11 @@ model EventPoolItem {
   volumeUsd        Float?
   liquidityScore   Float?
   status           String
-  playable         Boolean  @default(true)
+  playable         Boolean             @default(true)
   spectatorNote    String
   stageLabel       String
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
   orders           CrowdlineOrder[]
   fills            CrowdlineFill[]
   positions        CrowdlinePosition[]
@@ -102,7 +102,7 @@ model CreditLedgerEntry {
 }
 
 model CrowdlineOrder {
-  id              String          @id @default(cuid())
+  id              String         @id @default(cuid())
   walletAccountId String
   marketId        String
   side            String
@@ -111,11 +111,11 @@ model CrowdlineOrder {
   shares          Float
   status          String
   marketTitle     String
-  createdAt       DateTime        @default(now())
+  createdAt       DateTime       @default(now())
   filledAt        DateTime?
   deletedAt       DateTime?
-  walletAccount   WalletAccount   @relation(fields: [walletAccountId], references: [id], onDelete: Restrict)
-  market          EventPoolItem    @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  walletAccount   WalletAccount  @relation(fields: [walletAccountId], references: [id], onDelete: Restrict)
+  market          EventPoolItem  @relation(fields: [marketId], references: [id], onDelete: Restrict)
   fill            CrowdlineFill?
 
   @@index([deletedAt])
@@ -137,7 +137,7 @@ model CrowdlineFill {
   deletedAt       DateTime?
   order           CrowdlineOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   walletAccount   WalletAccount  @relation(fields: [walletAccountId], references: [id], onDelete: Restrict)
-  market          EventPoolItem   @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  market          EventPoolItem  @relation(fields: [marketId], references: [id], onDelete: Restrict)
 
   @@index([deletedAt])
   @@index([marketId, side])
@@ -157,7 +157,7 @@ model CrowdlinePosition {
   updatedAt       DateTime      @updatedAt
   deletedAt       DateTime?
   walletAccount   WalletAccount @relation(fields: [walletAccountId], references: [id], onDelete: Restrict)
-  market          EventPoolItem  @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  market          EventPoolItem @relation(fields: [marketId], references: [id], onDelete: Restrict)
 
   @@unique([walletAccountId, marketId, side])
   @@index([deletedAt])

@@ -43,17 +43,31 @@ next backend ledger slice is still in progress.
 - Next.js App Router
 - React 19
 - Prisma
-- SQLite
+- Postgres
 - Polymarket market data ingestion scripts
 
 ## Local Development
 
-Install dependencies and start the app:
+Install dependencies, configure Postgres, run migrations, and start the app:
 
 ```bash
 npm install
+npm run db:up
+npm run prisma:migrate
 npm run prisma:generate
 npm run dev
+```
+
+Crowdline expects `DATABASE_URL` to point at a Postgres database:
+
+```bash
+DATABASE_URL="postgresql://crowdline:crowdline@localhost:55432/crowdline?schema=public"
+```
+
+Stop the local Postgres container:
+
+```bash
+npm run db:down
 ```
 
 Default local app URL:
@@ -80,7 +94,7 @@ CROWDLINE_POLYMARKET_PROXY=http://127.0.0.1:6324
 
 Useful environment variables:
 
-- `DATABASE_URL`
+- `DATABASE_URL` - Postgres connection string used by Prisma and the market indexer.
 - `CROWDLINE_POLYMARKET_PROXY`
 - `CROWDLINE_POLYMARKET_PROXY_INSECURE`
 - `CROWDLINE_POLYMARKET_SLUG`
@@ -113,10 +127,10 @@ Implemented now:
 
 Still not durable yet:
 
-- server-side wallet account model
-- server-side balance ledger
-- order and fill persistence
-- position aggregation
+- server-side wallet account API
+- server-side balance ledger API
+- order and fill API
+- position aggregation API
 - realized and unrealized PnL aggregation
 - non-empty leaderboard data
 
@@ -126,6 +140,8 @@ Still not durable yet:
 - Wallet connection is real, but trading is not yet persisted to a backend
   ledger.
 - Leaderboard is still a shell until settlement and aggregation land.
+- The durable database target is Postgres; SQLite is no longer part of the
+  active backend path.
 
 ## Next Slice
 
